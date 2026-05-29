@@ -160,6 +160,7 @@ export default function GrowthPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [aiLoading, setAiLoading] = useState<string | null>(null);
   const [reelLoading, setReelLoading] = useState<string | null>(null);
   const [reelStatus, setReelStatus] = useState<ReelStatus | null>(null);
 
@@ -310,6 +311,221 @@ export default function GrowthPage() {
     }
   }
 
+  function formatLines(value: unknown): string {
+    if (Array.isArray(value)) {
+      return value
+        .map((item) => {
+          if (!item && item !== 0) return "";
+          if (typeof item === "string") return item.trim();
+          if (typeof item === "object" && item !== null) {
+            if ('question' in item && 'answer' in item) {
+              return `${Object(item).question} | ${Object(item).answer}`.trim();
+            }
+            if ('label' in item && 'a' in item && 'b' in item) {
+              return `${Object(item).label} | ${Object(item).a} | ${Object(item).b}`.trim();
+            }
+            return Object.values(item).map((field) => String(field).trim()).filter(Boolean).join(" | ");
+          }
+          return String(item).trim();
+        })
+        .filter(Boolean)
+        .join("\n");
+    }
+
+    if (typeof value === "object" && value !== null) {
+      return JSON.stringify(value, null, 2);
+    }
+
+    return value === undefined || value === null ? "" : String(value);
+  }
+
+  function asString(value: unknown, fallback = ""): string {
+    if (typeof value === "string") return value;
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    return fallback;
+  }
+
+  function asRecord(value: unknown): Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  }
+
+  async function generateToolContent() {
+    if (!token) return;
+    if (!toolForm.name.trim()) {
+      setError("Enter a tool name before generating AI content.");
+      return;
+    }
+    setMessage(null);
+    setError(null);
+    setAiLoading("tool");
+
+    try {
+      const response = await api<{ data: Record<string, unknown> }>("/admin/growth/ai-tools/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          name: toolForm.name,
+          category: toolForm.category,
+          tagline: toolForm.tagline,
+          website_url: toolForm.website_url,
+        }),
+      }, token);
+
+      const payload = response.data || {};
+      setToolForm({
+        ...toolForm,
+        name: asString(payload['name'], toolForm.name),
+        category: asString(payload['category'], toolForm.category),
+        tagline: asString(payload['tagline'], toolForm.tagline),
+        description: asString(payload['description'], toolForm.description),
+        website_url: asString(payload['website_url'], toolForm.website_url),
+        affiliate_url: asString(payload['affiliate_url'], toolForm.affiliate_url),
+        pricing: asString(payload['pricing'], toolForm.pricing),
+        best_for: formatLines(payload['best_for'] ?? toolForm.best_for),
+        pros: formatLines(payload['pros'] ?? toolForm.pros),
+        cons: formatLines(payload['cons'] ?? toolForm.cons),
+        alternatives: formatLines(payload['alternatives'] ?? toolForm.alternatives),
+        use_cases: formatLines(payload['use_cases'] ?? toolForm.use_cases),
+        faqs: formatLines(payload['faqs'] ?? toolForm.faqs),
+        seo_title: asString(payload['seo_title'], toolForm.seo_title),
+        seo_description: asString(payload['seo_description'], toolForm.seo_description),
+        rating: payload['rating'] !== undefined ? String(payload['rating']) : toolForm.rating,
+      });
+      setMessage("AI tool content generated. Review and save.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to generate AI tool content.");
+    } finally {
+      setAiLoading(null);
+    }
+  }
+
+  async function generatePromptContent() {
+    if (!token) return;
+    if (!promptForm.title.trim()) {
+      setError("Enter a prompt title before generating AI content.");
+      return;
+    }
+    setMessage(null);
+    setError(null);
+    setAiLoading("prompt");
+
+    try {
+      const response = await api<{ data: Record<string, unknown> }>("/admin/growth/prompts/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          title: promptForm.title,
+          category: promptForm.category,
+          audience: promptForm.audience,
+          language: promptForm.language,
+          use_case: promptForm.use_case,
+        }),
+      }, token);
+
+      const payload = response.data || {};
+      setPromptForm({
+        ...promptForm,
+        title: asString(payload['title'], promptForm.title),
+        category: asString(payload['category'], promptForm.category),
+        audience: asString(payload['audience'], promptForm.audience),
+        language: asString(payload['language'], promptForm.language),
+        use_case: asString(payload['use_case'], promptForm.use_case),
+        prompt: asString(payload['prompt'], promptForm.prompt),
+        tags: formatLines(payload['tags'] ?? promptForm.tags),
+      });
+      setMessage("AI prompt content generated. Review and save.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to generate AI prompt content.");
+    } finally {
+      setAiLoading(null);
+    }
+  }
+
+  async function generateBriefContent() {
+    if (!token) return;
+    if (!briefForm.title.trim()) {
+      setError("Enter a brief title before generating AI content.");
+      return;
+    }
+    setMessage(null);
+    setError(null);
+    setAiLoading("brief");
+
+    try {
+      const response = await api<{ data: Record<string, unknown> }>("/admin/growth/daily-briefs/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          title: briefForm.title,
+          summary: briefForm.summary,
+          tool_name: briefForm.tool_name,
+          tool_url: briefForm.tool_url,
+          tool_reason: briefForm.tool_reason,
+          impact_india: briefForm.impact_india,
+        }),
+      }, token);
+
+      const payload = response.data || {};
+      const toolOfDay = asRecord(payload['tool_of_day']);
+      setBriefForm({
+        ...briefForm,
+        title: asString(payload['title'], briefForm.title),
+        summary: asString(payload['summary'], briefForm.summary),
+        key_updates: formatLines(payload['key_updates'] ?? briefForm.key_updates),
+        tool_name: asString(toolOfDay['name'], briefForm.tool_name),
+        tool_url: asString(toolOfDay['url'], briefForm.tool_url),
+        tool_reason: asString(toolOfDay['reason'], briefForm.tool_reason),
+        prompts: formatLines(payload['prompts'] ?? briefForm.prompts),
+        impact_india: asString(payload['impact_india'], briefForm.impact_india),
+      });
+      setMessage("AI brief content generated. Review and publish.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to generate AI brief content.");
+    } finally {
+      setAiLoading(null);
+    }
+  }
+
+  async function generateComparisonContent() {
+    if (!token) return;
+    if (!comparisonForm.tool_a.trim() || !comparisonForm.tool_b.trim()) {
+      setError("Enter both tool names before generating AI comparison content.");
+      return;
+    }
+    setMessage(null);
+    setError(null);
+    setAiLoading("comparison");
+
+    try {
+      const response = await api<{ data: Record<string, unknown> }>("/admin/growth/comparisons/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          title: comparisonForm.title,
+          category: comparisonForm.category,
+          tool_a: comparisonForm.tool_a,
+          tool_b: comparisonForm.tool_b,
+        }),
+      }, token);
+
+      const payload = response.data || {};
+      setComparisonForm({
+        ...comparisonForm,
+        title: asString(payload['title'], comparisonForm.title),
+        category: asString(payload['category'], comparisonForm.category),
+        tool_a: asString(payload['tool_a'], comparisonForm.tool_a),
+        tool_b: asString(payload['tool_b'], comparisonForm.tool_b),
+        winner: asString(payload['winner'], comparisonForm.winner),
+        summary: asString(payload['summary'], comparisonForm.summary),
+        best_for: formatLines(payload['best_for'] ?? comparisonForm.best_for),
+        scorecard: formatLines(payload['scorecard'] ?? comparisonForm.scorecard),
+        pros_cons: formatLines(payload['pros_cons'] ?? comparisonForm.pros_cons),
+        faqs: formatLines(payload['faqs'] ?? comparisonForm.faqs),
+      });
+      setMessage("AI comparison content generated. Review and publish.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to generate AI comparison content.");
+    } finally {
+      setAiLoading(null);
+    }
+  }
+
   async function generateGrowthReel(path: string, key: string) {
     if (!token) return;
     setMessage(null);
@@ -350,7 +566,7 @@ export default function GrowthPage() {
   function storageUrl(path?: string | null) {
     if (!path) return "";
     const normalized = path.replace(/^public\//, "");
-    const base = process.env.NEXT_PUBLIC_STORAGE_URL || "http://localhost:8000/storage";
+    const base = process.env.NEXT_PUBLIC_STORAGE_URL || "https://api.pulsevian.com/storage";
     return `${base}/${normalized}`;
   }
 
@@ -388,7 +604,14 @@ export default function GrowthPage() {
           <TextArea label="FAQs: question | answer" value={toolForm.faqs} onChange={(faqs) => setToolForm({ ...toolForm, faqs })} />
           <Field label="SEO title" value={toolForm.seo_title} onChange={(seo_title) => setToolForm({ ...toolForm, seo_title })} />
           <TextArea label="SEO description" value={toolForm.seo_description} onChange={(seo_description) => setToolForm({ ...toolForm, seo_description })} />
-          <button onClick={saveTool} className="mt-4 w-full rounded-2xl bg-orange-500 px-5 py-3 font-semibold text-white">Save AI Tool</button>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button type="button" onClick={generateToolContent} disabled={aiLoading === "tool"} className="rounded-2xl border border-zinc-700 bg-zinc-900 px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
+              {aiLoading === "tool" ? "Generating..." : "Generate with AI"}
+            </button>
+            <button type="button" onClick={saveTool} className="rounded-2xl bg-orange-500 px-5 py-3 font-semibold text-white disabled:opacity-60" disabled={aiLoading === "tool"}>
+              Save AI Tool
+            </button>
+          </div>
         </div>
 
         <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6">
@@ -400,7 +623,14 @@ export default function GrowthPage() {
           <TextArea label="Use case" value={promptForm.use_case} onChange={(use_case) => setPromptForm({ ...promptForm, use_case })} />
           <TextArea label="Prompt" value={promptForm.prompt} onChange={(prompt) => setPromptForm({ ...promptForm, prompt })} rows={8} />
           <TextArea label="Tags, one per line" value={promptForm.tags} onChange={(tags) => setPromptForm({ ...promptForm, tags })} />
-          <button onClick={savePrompt} className="mt-4 w-full rounded-2xl bg-orange-500 px-5 py-3 font-semibold text-white">Save Prompt</button>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button type="button" onClick={generatePromptContent} disabled={aiLoading === "prompt"} className="rounded-2xl border border-zinc-700 bg-zinc-900 px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
+              {aiLoading === "prompt" ? "Generating..." : "Generate with AI"}
+            </button>
+            <button type="button" onClick={savePrompt} className="rounded-2xl bg-orange-500 px-5 py-3 font-semibold text-white disabled:opacity-60" disabled={aiLoading === "prompt"}>
+              Save Prompt
+            </button>
+          </div>
         </div>
 
         <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6">
@@ -413,7 +643,14 @@ export default function GrowthPage() {
           <TextArea label="Why this tool today" value={briefForm.tool_reason} onChange={(tool_reason) => setBriefForm({ ...briefForm, tool_reason })} />
           <TextArea label="Prompts, one per line" value={briefForm.prompts} onChange={(prompts) => setBriefForm({ ...briefForm, prompts })} />
           <TextArea label="Impact India" value={briefForm.impact_india} onChange={(impact_india) => setBriefForm({ ...briefForm, impact_india })} />
-          <button onClick={saveBrief} className="mt-4 w-full rounded-2xl bg-orange-500 px-5 py-3 font-semibold text-white">Publish Brief</button>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button type="button" onClick={generateBriefContent} disabled={aiLoading === "brief"} className="rounded-2xl border border-zinc-700 bg-zinc-900 px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
+              {aiLoading === "brief" ? "Generating..." : "Generate with AI"}
+            </button>
+            <button type="button" onClick={saveBrief} className="rounded-2xl bg-orange-500 px-5 py-3 font-semibold text-white disabled:opacity-60" disabled={aiLoading === "brief"}>
+              Publish Brief
+            </button>
+          </div>
         </div>
 
         <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6">
@@ -428,7 +665,14 @@ export default function GrowthPage() {
           <TextArea label="Scorecard rows: label | tool A value | tool B value" value={comparisonForm.scorecard} onChange={(scorecard) => setComparisonForm({ ...comparisonForm, scorecard })} />
           <TextArea label="Pros/cons bullets, one per line" value={comparisonForm.pros_cons} onChange={(pros_cons) => setComparisonForm({ ...comparisonForm, pros_cons })} />
           <TextArea label="FAQs: question | answer" value={comparisonForm.faqs} onChange={(faqs) => setComparisonForm({ ...comparisonForm, faqs })} />
-          <button onClick={saveComparison} className="mt-4 w-full rounded-2xl bg-orange-500 px-5 py-3 font-semibold text-white">Publish Comparison</button>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button type="button" onClick={generateComparisonContent} disabled={aiLoading === "comparison"} className="rounded-2xl border border-zinc-700 bg-zinc-900 px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
+              {aiLoading === "comparison" ? "Generating..." : "Generate with AI"}
+            </button>
+            <button type="button" onClick={saveComparison} className="rounded-2xl bg-orange-500 px-5 py-3 font-semibold text-white disabled:opacity-60" disabled={aiLoading === "comparison"}>
+              Publish Comparison
+            </button>
+          </div>
         </div>
       </section>
 
